@@ -88,7 +88,7 @@ Backend/
 │   ├── restaurentModel.js
 │   ├── roleModel.js
 │   ├── tableModel.js
-│   ├── taxModel.js
+│   ├── taxModel.js         
 │   ├── userModel.js
 │   └── varianModel.js
 ├── routes/              # API route definitions
@@ -663,6 +663,7 @@ io.to(`restaurant_${restaurantId}`).emit('preparationTimeUpdated', {
 - 🪑 **Table Status**: Real-time table availability
 - ⏱️ **Preparation Time**: Live cooking time updates
 - 📊 **Dashboard Stats**: Real-time order counts
+
 
 ---
 

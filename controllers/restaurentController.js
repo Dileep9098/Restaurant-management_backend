@@ -309,7 +309,7 @@ export const updateRestaurant = async (req, res) => {
     restaurant.email = email ||restaurant.email;
     restaurant.gstNumber = gstNumber ||restaurant.gstNumber;
     restaurant.serviceType = serviceType ||restaurant.serviceType;
-    restaurant.isActive =
+    restaurant.isActive =    
       isActive !== undefined ? isActive : restaurant.isActive;
 
     await restaurant.save();
@@ -430,7 +430,8 @@ export const deleteRestaurant = async (req, res) => {
 
 //     const exists = await User.findOne({ email });
 //     if (exists) {
-//       return res.status(400).json({ success: false, message: "User already exists" });
+//       return res.status(400).json({ success: fa
+// lse, message: "User already exists" });
 //     }
 
 //     // ✅ Restaurant valid?

@@ -67,7 +67,7 @@ router.get("/get-purchase-receive/:id", auth, getPurchaseReceiveById);
 //Recipe Routes
 router.post("/create-recipe", auth, createRecipe);
 router.get("/recipes", auth, getAllRecipes);
-router.get("/recipes/:id", auth, getRecipeById);
+router.get("/recipes/:id", auth, getRecipeById);     
 router.put("/recipes/:id", auth, updateRecipe);
 router.delete("/recipes/:id", auth, deleteRecipe);
 router.get("/deduct-stock-for-menu-item", auth, deductStockForMenuItem);

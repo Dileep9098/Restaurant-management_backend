@@ -14,8 +14,8 @@ import bcrypt from "bcrypt";
   await connectDB();
 
   const adminRole = await Role.create({
-    name: "admin",
-    permissions: [
+    name: "admin",    
+    permissions: [  
       "roles.create", "roles.view",
       "users.view", "users.update",
       "leads.create", "leads.update", "leads.view"
@@ -32,3 +32,4 @@ import bcrypt from "bcrypt";
   console.log("Admin Created");
   process.exit();
 })();
+   

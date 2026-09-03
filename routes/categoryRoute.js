@@ -17,7 +17,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Memory storage for direct Cloudinary upload
-const storage = multer.memoryStorage();
+const storage = multer.memoryStorage();  
 
 const fileFilter = (req, file, cb) => {
   if (file.mimetype.startsWith("image/")) {
@@ -113,3 +113,8 @@ export default router;
 // router.delete("/delete-category/:id",auth,checkPermission("categories.delete"), deleteCategory);
 
 // export default router;
+
+
+
+
+

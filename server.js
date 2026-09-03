@@ -69,8 +69,8 @@ const server = http.createServer(app);
 // // ✅ Socket Logic
 // io.on("connection", (socket) => {
 //   console.log("✅ Socket connected:", socket.id);
-
-//   // 🔥 Join restaurant room
+   
+//   // 🔥 Join restaurant room 
 
 //   socket.on("joinRestaurant", (restaurantId) => {
 //     if (!restaurantId) return;
@@ -86,7 +86,7 @@ const server = http.createServer(app);
 //   });
 // });
 
-initSocket(server)
+initSocket(server)   
 
   cloudinary.config({ 
         cloud_name: process.env.CLOUDINARY_CLOUD_NAME, 
@@ -104,3 +104,10 @@ connectDB()
   .catch((err) => {
     console.error("DB Connection Failed:", err);
   });
+
+
+
+
+
+
+  // Sitting idle and constantly thinking doesn't change anything, my brother.

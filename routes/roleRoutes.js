@@ -23,4 +23,4 @@ router.get("/get-single-role-permission-assign",auth,getSingleRoleAssignPermissi
 router.delete("/delete-role-permission/:id", removePermissionFromRole);
 router.get("/get-user-role/:roleId", getPermissionsByRole);
 router.put("/update-role-permission/:id", updateRolePermission);
-export default router;
+export default router;  
