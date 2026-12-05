@@ -5,6 +5,7 @@
 // import Table from "../models/tableModel.js";
 
 import mongoose from "mongoose";
+import Restaurent from "../models/restaurentModel.js";
 import categoryModel from "../models/categoryModel.js";
 import menuItemModel from "../models/menuItemModel.js";
 import Table from "../models/tableModel.js";
@@ -95,38 +96,55 @@ export const getCustomerMenu = async (req, res) => {
       limit = 4
     } = req.query;
 
-    if (!restaurant || !table) {
+    if (!restaurant || !mongoose.Types.ObjectId.isValid(restaurant)) {
       return res.status(400).json({
         success: false,
-        message: "Restaurant & Table required"
+        message: "A valid restaurant is required"
       });
     }
 
-    // ✅ Table verify
-    const tableData = await Table.findOne({
-      _id: table,
-      restaurant,
-      isActive: true
-    });
+    const restaurantData = await Restaurent.findOne({
+      _id: restaurant,
+      isActive: { $ne: false }
+    })
+      .select("name logo coverImage averageRating totalReviews estimatedDeliveryTime cuisineTypes address deliverySettings isAcceptingOrders")
+      .lean();
 
-    if (!tableData) {
+    if (!restaurantData || (!table && restaurantData.deliverySettings?.enabled === false)) {
       return res.status(404).json({
         success: false,
-        message: "Invalid table"
+        message: "Restaurant not found or unavailable for online orders"
       });
+    }
+
+    let tableData = null;
+    if (table) {
+      tableData = await Table.findOne({
+        _id: table,
+        restaurant,
+        isActive: true
+      });
+
+      if (!tableData) {
+        return res.status(404).json({
+          success: false,
+          message: "Invalid table"
+        });
+      }
     }
 
     // ✅ Categories
     const categories = await categoryModel
       .find({ restaurant, isActive: true })
       .sort({ sortOrder: 1 })
-      .populate("restaurant", "name logo");
+      .populate("restaurant", "name logo coverImage averageRating estimatedDeliveryTime cuisineTypes address deliverySettings isAcceptingOrders");
 
 
     let itemFilter = {
       restaurant,
       isAvailable: true
     };
+    if (!table) itemFilter["availableFor.online"] = { $ne: false };
 
     if (search) {
       itemFilter.name = { $regex: search, $options: "i" };
@@ -148,7 +166,9 @@ export const getCustomerMenu = async (req, res) => {
 
     const [items, totalItems] = await Promise.all([
       menuItemModel
-        .find(itemFilter).populate("restaurant", "name logo").populate("tax", "name percent appliesTo")
+        .find(itemFilter)
+        .populate("restaurant", "name logo coverImage averageRating estimatedDeliveryTime cuisineTypes address deliverySettings isAcceptingOrders")
+        .populate("tax", "name percent appliesTo")
         .skip(skip)
         .limit(Number(limit))
         .sort({ createdAt: -1 }),
@@ -181,10 +201,11 @@ export const getCustomerMenu = async (req, res) => {
 
     res.json({
       success: true,
-      table: {
+      restaurant: restaurantData,
+      table: tableData ? {
         id: tableData._id,
         tableNumber: tableData.tableNumber
-      },
+      } : null,
       pagination: {
         totalItems,
         page: Number(page),

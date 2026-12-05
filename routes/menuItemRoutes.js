@@ -56,6 +56,7 @@ import {
     createMenuItem,
     deleteMenuItem,
     getMenuItems,
+    getNearbyMenuItems,
     updateMenuItem
 } from "../controllers/menuItemController.js";
 
@@ -101,6 +102,8 @@ router.get(
     checkPermission("items.view"),
     getMenuItems
 );
+
+router.get("/nearby-menu-items", getNearbyMenuItems);
 
 router.put(
     "/update-menu-item/:id",

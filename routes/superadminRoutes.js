@@ -105,6 +105,7 @@ import express from "express";
 import {
     createRestaurant,
     getAllRestaurants,
+    getNearbyRestaurants,
     getRestaurantById,
     updateRestaurant,
     toggleRestaurantStatus,
@@ -192,6 +193,7 @@ router.post(
 // =============================
 
 router.get("/get-all-restaurent", getAllRestaurants);
+router.get("/nearby-restaurants", getNearbyRestaurants);
 
 router.get("/restaurent/:id", auth, getRestaurantById);
 

@@ -7,6 +7,10 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { v2 as cloudinary } from "cloudinary";
+import {
+  getDeliveryEligibleRestaurants,
+  parseCoordinates
+} from "../utils/nearbyRestaurants.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -388,6 +392,32 @@ export const getAllRestaurants = async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error"
+    });
+  }
+};
+
+export const getNearbyRestaurants = async (req, res) => {
+  const coordinates = parseCoordinates(req.query);
+  if (!coordinates) {
+    return res.status(400).json({
+      success: false,
+      message: "Valid latitude and longitude are required"
+    });
+  }
+
+  try {
+    const restaurants = await getDeliveryEligibleRestaurants(coordinates);
+
+    return res.status(200).json({
+      success: true,
+      count: restaurants.length,
+      data: restaurants
+    });
+  } catch (error) {
+    console.error("Get Nearby Restaurants Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to load nearby restaurants"
     });
   }
 };

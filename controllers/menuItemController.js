@@ -2,6 +2,10 @@
 import fs from "fs";
 import path from "path";
 import MenuItem from "../models/menuItemModel.js";
+import {
+  getDeliveryEligibleRestaurants,
+  parseCoordinates
+} from "../utils/nearbyRestaurants.js";
 import VariantGroupModel from "../models/VariantGroupModel.js";
 import varianModel from "../models/varianModel.js";
 import { fileURLToPath } from "url";
@@ -98,6 +102,45 @@ export const getMenuItems = async (req, res) => {
     res.status(500).json({
       success: false,
       message: err.message
+    });
+  }
+};
+
+export const getNearbyMenuItems = async (req, res) => {
+  const coordinates = parseCoordinates(req.query);
+  if (!coordinates) {
+    return res.status(400).json({
+      success: false,
+      message: "Valid latitude and longitude are required"
+    });
+  }
+
+  try {
+    const restaurants = await getDeliveryEligibleRestaurants(coordinates);
+    const restaurantIds = restaurants.map((restaurant) => restaurant._id);
+
+    const items = restaurantIds.length
+      ? await MenuItem.find({
+        restaurant: { $in: restaurantIds },
+        isAvailable: { $ne: false },
+        "availableFor.online": { $ne: false }
+      })
+        .select("name description image basePrice hasVariants hasAddOns isVeg availableFor sortOrder restaurant category")
+        .populate("restaurant", "name logo coverImage averageRating isAcceptingOrders")
+        .populate("category", "name")
+        .sort({ sortOrder: 1, createdAt: -1 })
+      : [];
+
+    return res.status(200).json({
+      success: true,
+      count: items.length,
+      data: items
+    });
+  } catch (error) {
+    console.error("Get Nearby Menu Items Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to load nearby menu items"
     });
   }
 };

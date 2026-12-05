@@ -214,7 +214,8 @@ app.use(cors({
   credentials: true,
   origin: function (origin, callback) {
     // const frontendUrl = "https://restaurant-management-f.vercel.app";
-     const frontendUrl = "https://restaurant-management-f-q3s4.vercel.app";
+         const frontendUrl = "https://restaurant-management-f-q3s4.vercel.app";
+
     const localhost = "http://localhost:5173";
 
     if (origin === frontendUrl || origin === localhost || !origin) {
