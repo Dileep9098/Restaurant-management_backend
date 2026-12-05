@@ -14,6 +14,7 @@ const __dirname = path.dirname(__filename);
 /**
  * CREATE RESTAURANT
  */
+
 // export const createRestaurant = async (req, res) => {
 //   try {
 //     const {
@@ -23,9 +24,13 @@ const __dirname = path.dirname(__filename);
 //       email,
 //       address,
 //       gstNumber,
-//       isActive
-
+//       isActive,
+//       serviceType,
 //     } = req.body;
+
+//     console.log("Request Body:", req.body);
+//     console.log("Uploaded Files:", req.files);
+//     console.log("User:", req.user);
 
 //     if (!name) {
 //       return res.status(400).json({
@@ -34,7 +39,6 @@ const __dirname = path.dirname(__filename);
 //       });
 //     }
 
-//     // check outlet code unique
 //     if (outletCode) {
 //       const exist = await Restaurent.findOne({ outletCode });
 //       if (exist) {
@@ -45,15 +49,49 @@ const __dirname = path.dirname(__filename);
 //       }
 //     }
 
-//     const restaurant = await Restaurent.create({
+//     // Handle file uploads to Cloudinary
+//     let logoUrl = "resLogo.png";
+//     let qrCodeUrl = "qrcodePayment.png";
+
+//     if (req.files) {
+//       if (req.files.file && req.files.file[0]) {
+//         // Upload from memory buffer to Cloudinary
+//         const logoResult = await cloudinary.uploader.upload(
+//           `data:image/jpeg;base64,${req.files.file[0].buffer.toString('base64')}`, {
+//           folder: "restaurant-logos",
+//           resource_type: "image"
+//         });
+//         logoUrl = logoResult.secure_url;
+//         console.log("Logo uploaded to Cloudinary:", logoUrl);
+//       }
+
+//       if (req.files.qrCode && req.files.qrCode[0]) {
+//         // Upload from memory buffer to Cloudinary
+//         const qrResult = await cloudinary.uploader.upload(
+//           `data:image/jpeg;base64,${req.files.qrCode[0].buffer.toString('base64')}`, {
+//           folder: "restaurant-qrcodes",
+//           resource_type: "image"
+//         });
+//         qrCodeUrl = qrResult.secure_url;
+//         console.log("QR Code uploaded to Cloudinary:", qrCodeUrl);
+//       }
+//     }
+
+//     const restaurant = new Restaurent({
 //       name,
 //       outletCode,
 //       phone,
 //       email,
-//       address,
-//       gstNumber,isActive,
-//       createdBy: req.user._id
+//       address: typeof address === 'string' ? JSON.parse(address) : address,
+//       gstNumber,
+//       isActive,
+//       serviceType,
+//       logo: logoUrl,
+//       qrCodeForPayment: qrCodeUrl,
+//       createdBy: req.user?._id || req.user?.id
 //     });
+
+//     await restaurant.save();
 
 //     res.status(201).json({
 //       success: true,
@@ -61,98 +99,277 @@ const __dirname = path.dirname(__filename);
 //       data: restaurant
 //     });
 
+//   } catch (error) {
+//     console.error("Create Restaurant Error:", error);
+//     res.status(500).json({
+//       success: false,
+//       message: "Server error"
+//     });
+//   }
+// };
+
+
+
+
+
+// Parse JSON values sent through FormData
+const parseField = (value, fallback = undefined) => {
+  if (value === undefined || value === null || value === "") {
+    return fallback;
+  }
+
+  if (typeof value === "string") {
+    try {
+      return JSON.parse(value);
+    } catch {
+      return fallback;
+    }
+  }
+
+  return value;
+};
+
+// Convert FormData boolean strings correctly
+const toBoolean = (value, fallback = true) => {
+  if (value === undefined || value === null || value === "") {
+    return fallback;
+  }
+
+  return value === true || value === "true";
+};
+
+const toNumber = (value, fallback = 0) => {
+  if (value === undefined || value === null || value === "") {
+    return fallback;
+  }
+
+  const number = Number(value);
+  return Number.isFinite(number) ? number : fallback;
+};
+
+const uploadToCloudinary = async (file, folder) => {
+  const base64 = file.buffer.toString("base64");
+  const dataUri = `data:${file.mimetype};base64,${base64}`;
+
+  console.log("Uploading to Cloudinary...",folder,file .originalname);
+
+  const result = await cloudinary.uploader.upload(dataUri, {
+    folder,
+    resource_type: "image",
+  });
+
+  return result.secure_url;
+};
+
 export const createRestaurant = async (req, res) => {
   try {
     const {
-      name,
-      outletCode,
-      phone,
-      email,
-      address,
-      gstNumber,
-      isActive,
-      serviceType,
+      name, outletCode, phone, email, address, gstNumber, fssaiLicenseNumber, isActive, serviceType, description, cuisineTypes, location, openingHours, priceForTwo, minimumOrderAmount, estimatedDeliveryTime, deliverySettings, commissionSettings, socialLinks,restaurantType
     } = req.body;
 
-    console.log("Request Body:", req.body);
-    console.log("Uploaded Files:", req.files);
-    console.log("User:", req.user);
 
-    if (!name) {
+    const expectedImageFields = parseField(
+      req.body.expectedImageFields,
+      []
+    );
+    const supportedImageFields = new Set(["file", "coverImage", "qrCode"]);
+
+    if (
+      !Array.isArray(expectedImageFields) ||
+      expectedImageFields.some((field) => !supportedImageFields.has(field))
+    ) {
       return res.status(400).json({
         success: false,
-        message: "Restaurant name is required"
+        message: "Invalid image upload fields",
       });
     }
 
+    const missingImageFields = expectedImageFields.filter(
+      (field) => !req.files?.[field]?.[0]
+    );
+
+    if (missingImageFields.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: `Selected image(s) did not reach the server: ${missingImageFields.join(", ")}`,
+      });
+    }
+
+    if (!name?.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Restaurant name is required",
+      });
+    }
+
+    // Check duplicate outlet code
     if (outletCode) {
-      const exist = await Restaurent.findOne({ outletCode });
-      if (exist) {
+      const existing = await Restaurent.findOne({ outletCode });
+
+      if (existing) {
+        return res.status(409).json({
+          success: false,
+          message: "Outlet code already exists",
+        });
+      }
+    }
+
+    // Parse multipart/form-data fields
+    const parsedAddress = parseField(address, {});
+    const parsedLocation = parseField(location);
+    const parsedCuisineTypes = parseField(cuisineTypes, []);
+    const parsedOpeningHours = parseField(openingHours, []);
+    const parsedDeliverySettings = parseField(deliverySettings, {});
+    const parsedCommissionSettings = parseField(
+      commissionSettings,
+      {}
+    );
+    const parsedSocialLinks = parseField(socialLinks, {});
+
+    // Validate location coordinates if provided
+    let restaurantLocation;
+
+    if (parsedLocation) {
+      const coordinates =
+        parsedLocation.coordinates ||
+        [parsedLocation.longitude, parsedLocation.latitude];
+
+      if (
+        !Array.isArray(coordinates) ||
+        coordinates.length !== 2 ||
+        !coordinates.every(Number.isFinite) ||
+        coordinates[0] < -180 ||
+        coordinates[0] > 180 ||
+        coordinates[1] < -90 ||
+        coordinates[1] > 90
+      ) {
         return res.status(400).json({
           success: false,
-          message: "Outlet code already exists"
+          message: "Valid longitude and latitude are required",
         });
       }
+
+      restaurantLocation = {
+        type: "Point",
+        coordinates,
+      };
     }
 
-    // Handle file uploads to Cloudinary
+    // Upload images
     let logoUrl = "resLogo.png";
     let qrCodeUrl = "qrcodePayment.png";
+    let coverImageUrl;
 
-    if (req.files) {
-      if (req.files.file && req.files.file[0]) {
-        // Upload from memory buffer to Cloudinary
-        const logoResult = await cloudinary.uploader.upload(
-          `data:image/jpeg;base64,${req.files.file[0].buffer.toString('base64')}`, {
-          folder: "restaurant-logos",
-          resource_type: "image"
-        });
-        logoUrl = logoResult.secure_url;
-        console.log("Logo uploaded to Cloudinary:", logoUrl);
-      }
-
-      if (req.files.qrCode && req.files.qrCode[0]) {
-        // Upload from memory buffer to Cloudinary
-        const qrResult = await cloudinary.uploader.upload(
-          `data:image/jpeg;base64,${req.files.qrCode[0].buffer.toString('base64')}`, {
-          folder: "restaurant-qrcodes",
-          resource_type: "image"
-        });
-        qrCodeUrl = qrResult.secure_url;
-        console.log("QR Code uploaded to Cloudinary:", qrCodeUrl);
-      }
+    if (req.files?.file?.[0]) {
+      logoUrl = await uploadToCloudinary(
+        req.files.file[0],
+        "restaurant-logos"
+      );
     }
 
-    const restaurant = new Restaurent({
-      name,
+    if (req.files?.qrCode?.[0]) {
+      qrCodeUrl = await uploadToCloudinary(
+        req.files.qrCode[0],
+        "restaurant-qrcodes"
+      );
+    }
+
+    if (req.files?.coverImage?.[0]) {
+      coverImageUrl = await uploadToCloudinary(
+        req.files.coverImage[0],
+        "restaurant-covers"
+      );
+    }
+
+    // Create restaurant
+    const restaurant = await Restaurent.create({
+      name: name.trim(),
       outletCode,
       phone,
       email,
-      address: typeof address === 'string' ? JSON.parse(address) : address,
+restaurantType,
+      address: parsedAddress,
       gstNumber,
-      isActive,
-      serviceType,
+      fssaiLicenseNumber,
+
+      description,
+      cuisineTypes: Array.isArray(parsedCuisineTypes)
+        ? parsedCuisineTypes
+        : [],
+
+      location: restaurantLocation,
+
+      openingHours: Array.isArray(parsedOpeningHours)
+        ? parsedOpeningHours
+        : [],
+
+      priceForTwo: toNumber(priceForTwo),
+      minimumOrderAmount: toNumber(minimumOrderAmount),
+      estimatedDeliveryTime: toNumber(
+        estimatedDeliveryTime,
+        40
+      ),
+
+      deliverySettings: {
+        enabled: toBoolean(
+          parsedDeliverySettings.enabled,
+          true
+        ),
+        deliveryRadius: toNumber(
+          parsedDeliverySettings.deliveryRadius,
+          5
+        ),
+        baseDeliveryCharge: toNumber(
+          parsedDeliverySettings.baseDeliveryCharge
+        ),
+        freeDeliveryAbove: toNumber(
+          parsedDeliverySettings.freeDeliveryAbove
+        ),
+      },
+
+      commissionSettings: {
+        type: parsedCommissionSettings.type || "percentage",
+        value: toNumber(parsedCommissionSettings.value),
+      },
+
+      socialLinks: parsedSocialLinks,
+
+      isActive: toBoolean(isActive, true),
+      isAcceptingOrders: true,
+
+      serviceType: serviceType || "dine_in",
+
       logo: logoUrl,
       qrCodeForPayment: qrCodeUrl,
-      createdBy: req.user?._id || req.user?.id
+      ...(coverImageUrl && { coverImage: coverImageUrl }),
+
+      createdBy: req.user?._id || req.user?.id,
     });
 
-    await restaurant.save();
-
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: "Restaurant created successfully",
-      data: restaurant
+      data: restaurant,
     });
 
   } catch (error) {
     console.error("Create Restaurant Error:", error);
-    res.status(500).json({
+
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: "Restaurant outlet code already exists",
+      });
+    }
+
+    return res.status(500).json({
       success: false,
-      message: "Server error"
+      message: "Server error",
+      error: error.message,
     });
   }
 };
+
 
 export const getAllRestaurants = async (req, res) => {
   try {
@@ -223,20 +440,30 @@ export const updateRestaurant = async (req, res) => {
       outletCode,
       phone,
       email,
+      description,
       gstNumber,
+      fssaiLicenseNumber,
       isActive,
       serviceType,
+      priceForTwo,
+      minimumOrderAmount,
+      estimatedDeliveryTime,restaurantType
     } = req.body;
 
-    console.log("Update Request Body:", req.body);
-    console.log("Update Request Files:", req.files);
+    const parsedAddress = parseField(req.body.address);
+    const parsedLocation = parseField(req.body.location);
+    const parsedCuisineTypes = parseField(req.body.cuisineTypes);
+    const parsedDeliverySettings = parseField(req.body.deliverySettings);
 
-    // address update
+    // Support both the structured payload and legacy bracketed address fields.
     restaurant.address = {
-      line1: req.body['address[line1]'] || restaurant.address?.line1,
-      city: req.body['address[city]'] || restaurant.address?.city,
-      state: req.body['address[state]'] || restaurant.address?.state,
-      pincode: req.body['address[pincode]'] || restaurant.address?.pincode,
+      line1: parsedAddress?.line1 ?? req.body["address[line1]"] ?? restaurant.address?.line1,
+      line2: parsedAddress?.line2 ?? restaurant.address?.line2,
+      landmark: parsedAddress?.landmark ?? restaurant.address?.landmark,
+      city: parsedAddress?.city ?? req.body["address[city]"] ?? restaurant.address?.city,
+      state: parsedAddress?.state ?? req.body["address[state]"] ?? restaurant.address?.state,
+      pincode: parsedAddress?.pincode ?? req.body["address[pincode]"] ?? restaurant.address?.pincode,
+      country: parsedAddress?.country ?? restaurant.address?.country ?? "India",
     };
 
     // LOGO UPDATE
@@ -272,6 +499,13 @@ export const updateRestaurant = async (req, res) => {
       console.log("========================");
     }
 
+    if (req.files?.coverImage?.[0]) {
+      restaurant.coverImage = await uploadToCloudinary(
+        req.files.coverImage[0],
+        "restaurant-covers"
+      );
+    }
+
     // QR CODE UPDATE
     if (req.files && req.files.qrCode && req.files.qrCode[0]) {
       console.log("=== QR CODE UPDATE DEBUG ===");
@@ -303,14 +537,95 @@ export const updateRestaurant = async (req, res) => {
       console.log("New QR code uploaded to Cloudinary:", qrResult.secure_url);
     }
 
-    restaurant.name = name || restaurant.name;
-    restaurant.outletCode = outletCode ||restaurant.outletCode;
-    restaurant.phone = phone || restaurant.phone;
-    restaurant.email = email ||restaurant.email;
-    restaurant.gstNumber = gstNumber ||restaurant.gstNumber;
-    restaurant.serviceType = serviceType ||restaurant.serviceType;
-    restaurant.isActive =    
-      isActive !== undefined ? isActive : restaurant.isActive;
+    restaurant.name = name ?? restaurant.name;
+    restaurant.restaurantType = restaurantType ?? restaurant.restaurantType;
+    restaurant.outletCode =
+      outletCode === ""
+        ? undefined
+        : outletCode ?? restaurant.outletCode;
+    restaurant.phone = phone ?? restaurant.phone;
+    restaurant.email = email ?? restaurant.email;
+    restaurant.description = description ?? restaurant.description;
+    restaurant.gstNumber = gstNumber ?? restaurant.gstNumber;
+    restaurant.fssaiLicenseNumber =
+      fssaiLicenseNumber ?? restaurant.fssaiLicenseNumber;
+    restaurant.serviceType = serviceType || restaurant.serviceType;
+    restaurant.isActive = toBoolean(isActive, restaurant.isActive);
+
+    if (Array.isArray(parsedCuisineTypes)) {
+      restaurant.cuisineTypes = parsedCuisineTypes;
+    }
+
+    if (priceForTwo !== undefined) {
+      restaurant.priceForTwo = toNumber(priceForTwo);
+    }
+
+    if (minimumOrderAmount !== undefined) {
+      restaurant.minimumOrderAmount = toNumber(minimumOrderAmount);
+    }
+
+    if (estimatedDeliveryTime !== undefined) {
+      restaurant.estimatedDeliveryTime = toNumber(
+        estimatedDeliveryTime,
+        40
+      );
+    }
+
+    if (parsedDeliverySettings && typeof parsedDeliverySettings === "object") {
+      restaurant.deliverySettings = {
+        enabled: toBoolean(
+          parsedDeliverySettings.enabled,
+          restaurant.deliverySettings?.enabled
+        ),
+        deliveryRadius: toNumber(
+          parsedDeliverySettings.deliveryRadius,
+          restaurant.deliverySettings?.deliveryRadius ?? 5
+        ),
+        baseDeliveryCharge: toNumber(
+          parsedDeliverySettings.baseDeliveryCharge,
+          restaurant.deliverySettings?.baseDeliveryCharge ?? 0
+        ),
+        freeDeliveryAbove: toNumber(
+          parsedDeliverySettings.freeDeliveryAbove,
+          restaurant.deliverySettings?.freeDeliveryAbove ?? 0
+        ),
+      };
+    }
+
+    if (req.body.location !== undefined) {
+      if (parsedLocation === null) {
+        restaurant.location = undefined;
+      } else if (parsedLocation) {
+        const coordinates =
+          parsedLocation.coordinates ||
+          [parsedLocation.longitude, parsedLocation.latitude];
+
+        if (
+          !Array.isArray(coordinates) ||
+          coordinates.length !== 2 ||
+          !coordinates.every(Number.isFinite) ||
+          coordinates[0] < -180 ||
+          coordinates[0] > 180 ||
+          coordinates[1] < -90 ||
+          coordinates[1] > 90
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: "Valid longitude and latitude are required",
+          });
+        }
+
+        restaurant.location = {
+          type: "Point",
+          coordinates,
+        };
+      } else {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid restaurant location",
+        });
+      }
+    }
 
     await restaurant.save();
 
@@ -675,7 +990,7 @@ export const updateRestaurantUser = async (req, res) => {
     if (name) updateData.name = name;
     if (email) updateData.email = email;
     if (phone !== undefined) updateData.phone = phone;
-        if (restaurantId) updateData.restaurant = restaurantId;
+    if (restaurantId) updateData.restaurant = restaurantId;
     if (finalRoleId) updateData.role = finalRoleId;
     if (status) updateData.status = status;
     if (isVerified !== undefined) updateData.isVerified = !!isVerified;
@@ -729,9 +1044,9 @@ export const updateRestaurantUserProfile = async (req, res) => {
     } = moduleData || {};
 
 
-    console.log("Module data",moduleData)
- 
-    
+    console.log("Module data", moduleData)
+
+
     const updatedUser = await User.findByIdAndUpdate(req.params.id, updateData, { new: true })
       .populate("restaurant", "name outletCode")
       .populate("role", "name")
@@ -747,4 +1062,3 @@ export const updateRestaurantUserProfile = async (req, res) => {
     return res.status(500).json({ success: false, message: error.message });
   }
 };
-   

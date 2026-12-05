@@ -13,4 +13,8 @@ router.put("/update-order-details/:id", auth, updateOrderDetails);
 router.put("/update-preparation-time/:id", auth, updatePreparationTime);
 router.get("/download-invoice/:id", downloadInvoice);
 
+
+router.get("/get-all-mainPage-order", getOrders);
+
+
 export default router;

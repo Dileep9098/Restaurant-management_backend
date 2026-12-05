@@ -83,6 +83,27 @@ export const getAllCategories = async (req, res) => {
 
     }
 };
+export const getAllMainCategories = async (req, res) => {
+    try {
+       
+
+        const categories = await Category.find().sort({ sortOrder: 1 });
+
+        res.status(200).json({
+            success: true,
+            data: categories
+        });
+    } catch (error) {
+        if (error.code === 11000) {
+            return res.status(400).json({
+                success: false,
+                message: "Category name already exists for this restaurant"
+            });
+        }
+
+
+    }
+};
 
 // Get Single Category
 export const getSingleCategory = async (req, res) => {

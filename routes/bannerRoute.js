@@ -12,10 +12,15 @@ const __dirname = path.dirname(__filename);
 
 import {
   createBanner,
+  createMainBanner,
   deleteBanner,
   getAllBanners,
+  getAllMainBanners,
   getBannerById,
   updateBanner,
+  getMainBannerById,
+  updateMainBanner,
+  deleteMainBanner
 } from "../controllers/bannerController.js";
 import checkPermission from "../middleware/checkPermission.js";
 
@@ -45,5 +50,13 @@ router.get("/get-all-banners", getAllBanners);
 router.get("/single-banner/:id", auth, getBannerById);
 router.put("/update-banner/:id", auth, upload.single("file"), updateBanner);
 router.delete("/delete-banner/:id", auth, deleteBanner);
+
+
+
+router.post("/add-main-banner", upload.single("file"), createMainBanner);
+router.get("/get-all-main-banners", getAllMainBanners);
+router.get("/single-main-banner/:id", getMainBannerById);
+router.put("/update-main-banner/:id", upload.single("file"), updateMainBanner);
+router.delete("/delete-main-banner/:id", deleteMainBanner);
 
 export default router;
