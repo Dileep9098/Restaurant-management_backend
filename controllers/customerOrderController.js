@@ -151,7 +151,7 @@ export const getCustomerOrderDetails = async (req, res) => {
 
     const order = await Order.findById(req.params.id)
       .select("-orderAccessToken")
-      .populate("restaurant", "name logo")
+      .populate("restaurant", "name logo location")
       .populate("table", "tableNumber");
 
     if (!order) {
