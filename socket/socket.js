@@ -24,12 +24,19 @@ export const initSocket = (server) => {
     socket.on("joinOrderRoom", (orderToken) => {
       const roomName = `order_${orderToken}`;
       socket.join(roomName);
-      console.log("🔥 Joined order room:", roomName, "by socket:", socket.id);
+      console.log("Joined customer order room by socket:", socket.id);
     });
 
-    // 🔥 Track all events for debugging
-    socket.onAny((eventName, ...args) => {
-      console.log("📡 Socket Event Received:", eventName, args);
+    socket.on("leaveOrderRoom", (orderToken) => {
+      if (orderToken) socket.leave(`order_${orderToken}`);
+    });
+
+    socket.on("joinCustomerOrderRoom", (orderId) => {
+      if (orderId) socket.join(`customerOrder_${orderId}`);
+    });
+
+    socket.on("leaveCustomerOrderRoom", (orderId) => {
+      if (orderId) socket.leave(`customerOrder_${orderId}`);
     });
 
     // Join User Room

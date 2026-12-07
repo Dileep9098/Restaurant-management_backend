@@ -993,9 +993,11 @@ export const placeOrder = async (req, res) => {
       tokenBillNumber
     } = req.body;
 
-    const existingToken = req.headers.authorization?.replace("Bearer ", "") || req.cookies?.orderToken;
-    // const existingToken = req.cookies?.orderToken;
-        // let token = req.headers.authorization;
+    const authorizationToken = req.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
+    const existingTokens = [...new Set([
+      authorizationToken,
+      req.cookies?.orderToken
+    ].filter(Boolean))];
 
 
     if (!restaurant || !items?.length) {
@@ -1038,11 +1040,19 @@ export const placeOrder = async (req, res) => {
       });
     }
 
+    if (formattedItems.length !== items.length) {
+      return res.status(400).json({
+        success: false,
+        message: "One or more cart items are no longer available. Refresh the menu and try again."
+      });
+    }
+
     let order = null;
 
-    if (existingToken) {
+    if (existingTokens.length) {
       order = await Order.findOne({
-        orderAccessToken: existingToken,
+        orderAccessToken: { $in: existingTokens },
+        restaurant,
         orderStatus: { $nin: ["COMPLETED", "CANCELLED"] }
       });
     }
@@ -1088,7 +1098,8 @@ export const placeOrder = async (req, res) => {
       return res.status(200).json({
         success: true,
         message: "Order updated successfully",
-        order
+        order,
+        orderToken: order.orderAccessToken
       });
     }
 
@@ -1354,6 +1365,7 @@ export const updateOrderDetails = async (req, res) => {
 
     console.log("🔥 Emitting orderUpdated event to room:", roomName);
     io.to(roomName).emit("orderUpdated", updatedOrder);
+    io.to(`customerOrder_${existingOrder._id}`).emit("orderUpdated", updatedOrder);
 
     return res.json({
       success: true,
@@ -1440,6 +1452,10 @@ export const updatePreparationTime = async (req, res) => {
       orderId: order._id,
       preparationTime: preparationTime
     });
+    io.to(`customerOrder_${order._id}`).emit("preparationTimeUpdated", {
+      orderId: order._id,
+      preparationTime
+    });
 
     // Emit to order-specific room (for customer)
     if (order.orderAccessToken) {
@@ -1517,9 +1533,9 @@ export const updateOrderStatus = async (req, res) => {
     // Emit to order-specific room (for customer)
     if (order.orderAccessToken) {
       const orderRoomName = `order_${order.orderAccessToken}`;
-      console.log(" Emitting orderUpdated to order room:", orderRoomName);
       io.to(orderRoomName).emit("orderUpdated", order);
     }
+    io.to(`customerOrder_${order._id}`).emit("orderUpdated", order);
 
     // Emit to specific user (if available)
     if (order.user) {
@@ -2506,27 +2522,22 @@ export const updateOrderStatus = async (req, res) => {
 
 export const getMyOrder = async (req, res) => {
   try {
-    let token = req.headers.authorization;
-    console.log("Bhai mere kya seeen hai kuch samjh aaya",req.headers.authorization)
-    
-    if (token) {
-      token = token.replace('Bearer ', '');
-    }
-    
-    if (!token && req.body.orderToken) {
-      token = req.body.orderToken;
-    }
+    const authorization = req.headers.authorization || "";
+    const bearerToken = authorization.replace(/^Bearer\s+/i, "");
+    const tokens = [...new Set([
+      bearerToken,
+      req.cookies?.orderToken,
+      req.body?.orderToken
+    ].filter(Boolean))];
 
-    if (!token) {
+    if (!tokens.length) {
       return res.status(401).json({
         success: false,
         message: "No order access token found"
       });
     }
 
-    console.log(" getMyOrder received token:", token);
-
-    const order = await Order.findOne({ orderAccessToken: token })
+    const order = await Order.findOne({ orderAccessToken: { $in: tokens } })
       .populate("table").populate("restaurant", "name logo");
 
     if (!order) {
@@ -2549,7 +2560,6 @@ export const getMyOrder = async (req, res) => {
     });
   } 
 };
-
 
 export const downloadInvoice = async (req, res) => {
   let browser;

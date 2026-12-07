@@ -151,6 +151,33 @@ const orderItemSchema = new mongoose.Schema({
 
 }, { _id: false });
 
+const deliveryLocationSchema = new mongoose.Schema({
+  latitude: {
+    type: Number,
+    required: true
+  },
+  longitude: {
+    type: Number,
+    required: true
+  },
+  updatedAt: {
+    type: Date,
+    default: Date.now
+  }
+}, { _id: false });
+
+const deliveryPartnerSchema = new mongoose.Schema({
+  name: {
+    type: String,
+    trim: true
+  },
+  phone: {
+    type: String,
+    trim: true
+  },
+  location: deliveryLocationSchema
+}, { _id: false });
+
 const orderSchema = new mongoose.Schema({
   orderNumber: {
     type: String,
@@ -227,6 +254,8 @@ const orderSchema = new mongoose.Schema({
     type: String,
     // required: true
   },
+
+  deliveryPartner: deliveryPartnerSchema,
 
   preparationTime: {
     type: Number, // in minutes
