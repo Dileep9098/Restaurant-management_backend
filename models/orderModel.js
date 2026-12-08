@@ -167,6 +167,10 @@ const deliveryLocationSchema = new mongoose.Schema({
 }, { _id: false });
 
 const deliveryPartnerSchema = new mongoose.Schema({
+  deliveryBoyId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "DeliveryBoy"
+  },
   name: {
     type: String,
     trim: true
@@ -204,6 +208,48 @@ const orderSchema = new mongoose.Schema({
     type: String,
     default: "Guest"
   },
+  customerPhone: {
+    type: String,
+    trim: true
+  },
+  deliveryAddress: {
+    label: {
+      type: String,
+      trim: true
+    },
+    recipientName: {
+      type: String,
+      trim: true
+    },
+    phone: {
+      type: String,
+      trim: true
+    },
+    street: {
+      type: String,
+      trim: true
+    },
+    landmark: {
+      type: String,
+      trim: true
+    },
+    city: {
+      type: String,
+      trim: true
+    },
+    state: {
+      type: String,
+      trim: true
+    },
+    pincode: {
+      type: String,
+      trim: true
+    },
+    fullAddress: {
+      type: String,
+      trim: true
+    }
+  },
   waiterName: {
     type: String,
     default: "Waiter"
@@ -234,6 +280,11 @@ const orderSchema = new mongoose.Schema({
     default: 0
   },
 
+  couponCode: {
+    type: String,
+    default: ""
+  },
+
   grandTotal: {
     type: Number,
   },
@@ -256,6 +307,11 @@ const orderSchema = new mongoose.Schema({
   },
 
   deliveryPartner: deliveryPartnerSchema,
+  deliveryStatus: {
+    type: String,
+    enum: ["NOT_APPLICABLE", "PENDING", "ASSIGNED", "PICKED_UP", "DELIVERED", "CANCELLED"],
+    default: "NOT_APPLICABLE"
+  },
 
   preparationTime: {
     type: Number, // in minutes
@@ -266,6 +322,11 @@ const orderSchema = new mongoose.Schema({
     type: String,
     enum: ["PENDING", "PAID", "FAILED"],
     default: "PENDING"
+  },
+  paymentMethod: {
+    type: String,
+    enum: ["CASH", "UPI", "CARD"],
+    default: "CASH"
   },
   tokenBillNumber: {
     type: String,

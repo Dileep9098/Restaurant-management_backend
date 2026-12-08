@@ -241,6 +241,22 @@ EMAIL_PASS=your-app-password
 | PUT | `/update-preparation-time/:id` | Update preparation time | ✅ |
 | GET | `/download-invoice/:id` | Download invoice PDF | ✅ |
 
+### **Live Delivery Partner GPS (`/api/v1`)**
+
+Create a delivery partner with a portal password from the Super Admin delivery system, then have the rider sign in at `/delivery-partner` and allow GPS access. The rider must keep the portal open while available or assigned so location updates continue.
+
+| Method | Endpoint | Description | Auth |
+|--------|----------|-------------|-------|
+| POST | `/delivery-boys/login` | Sign in a delivery partner | — |
+| GET | `/delivery-boys/me` | Get the signed-in partner profile | Rider |
+| PUT | `/delivery-boys/availability` | Go online with GPS or go offline | Rider |
+| PATCH | `/delivery-boys/location` | Update live GPS location | Rider |
+| PUT | `/orders/:orderId/accept-online` | Accept an online order for preparation | Restaurant |
+| GET | `/orders/:orderId/available-delivery-boys` | List fresh nearby partner locations and distances | Restaurant |
+| POST | `/orders/:orderId/assign-delivery-boy` | Atomically assign an available partner | Restaurant |
+
+Nearby distances are straight-line estimates from the restaurant. Only active partners with a GPS update from the last minute are eligible for assignment.
+
 ### **Table Routes (`/api/v1/table`)**
 
 | Method | Endpoint | Description | Auth |

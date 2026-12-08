@@ -2,11 +2,16 @@ import Order from "../models/orderModel.js";
 import MenuItem from "../models/menuItemModel.js";
 import Table from "../models/tableModel.js";
 import Variant from "../models/varianModel.js";
+import Coupon from "../models/SuperAdmin/couponModel.js";
+import { getCouponDiscount } from "../utils/coupon.js";
 import { getIO } from "../socket/socket.js";
 
 const customerOrderRoom = (orderId) => `customerOrder_${orderId}`;
 
 export const createCustomerOrder = async (req, res) => {
+  let reservedCouponId = null;
+  let couponUsageCommitted = false;
+
   try {
     const {
       restaurant,
@@ -16,7 +21,11 @@ export const createCustomerOrder = async (req, res) => {
       subTotal,
       taxAmount,
       grandTotal,
+      couponCode,
       customerName,
+      customerPhone,
+      deliveryAddress,
+      paymentMethod,
       waiterName
     } = req.body;
 
@@ -33,6 +42,54 @@ export const createCustomerOrder = async (req, res) => {
         success: false,
         message: "Invalid order type"
       });
+    }
+
+    const resolvedPaymentMethod = String(paymentMethod || "CASH").trim().toUpperCase();
+    if (!["CASH", "UPI", "CARD"].includes(resolvedPaymentMethod)) {
+      return res.status(400).json({
+        success: false,
+        message: "Choose a valid payment method"
+      });
+    }
+
+    let normalizedDeliveryAddress = null;
+    if (resolvedOrderType === "ONLINE") {
+      const address = deliveryAddress && typeof deliveryAddress === "object"
+        ? deliveryAddress
+        : {};
+      const recipientName = String(address.recipientName || "").trim();
+      const phone = String(address.phone || "").replace(/\D/g, "");
+      const street = String(address.street || "").trim();
+      const landmark = String(address.landmark || "").trim();
+      const city = String(address.city || "").trim();
+      const state = String(address.state || "").trim();
+      const pincode = String(address.pincode || "").replace(/\D/g, "");
+
+      if (
+        !recipientName ||
+        !/^\d{10}$/.test(phone) ||
+        !street ||
+        !city ||
+        !state ||
+        !/^\d{6}$/.test(pincode)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "A valid delivery address, contact number, and PIN code are required"
+        });
+      }
+
+      normalizedDeliveryAddress = {
+        label: String(address.label || "Other").trim(),
+        recipientName,
+        phone,
+        street,
+        landmark,
+        city,
+        state,
+        pincode,
+        fullAddress: [street, landmark, city, state, pincode].filter(Boolean).join(", ")
+      };
     }
 
     const totals = [subTotal, taxAmount ?? 0, grandTotal].map(Number);
@@ -106,6 +163,61 @@ export const createCustomerOrder = async (req, res) => {
     );
     const orderNumber = `#ORDER${String(latestNumber + 1).padStart(4, "0")}`;
 
+    let discountAmount = 0;
+    let normalizedCouponCode = "";
+    if (couponCode) {
+      normalizedCouponCode = String(couponCode).trim().toUpperCase();
+      const matchingCoupons = await Coupon.find({ code: normalizedCouponCode }).limit(2);
+      if (matchingCoupons.length > 1) {
+        return res.status(409).json({
+          success: false,
+          message: "This coupon code is duplicated. Please contact support",
+        });
+      }
+
+      const coupon = matchingCoupons[0];
+      if (!coupon) {
+        return res.status(400).json({ success: false, message: "Coupon code was not found" });
+      }
+
+      const discount = getCouponDiscount(coupon, {
+        subTotal: totals[0],
+        orderType: resolvedOrderType,
+      });
+      if (discount.error) {
+        return res.status(400).json({ success: false, message: discount.error });
+      }
+
+      const reservationFilter = {
+        _id: coupon._id,
+        isActive: true,
+        startDate: { $lte: new Date() },
+        expiryDate: { $gte: new Date() },
+      };
+      if (coupon.usageLimit !== null && coupon.usageLimit !== undefined) {
+        reservationFilter.$expr = { $lt: ["$usedCount", "$usageLimit"] };
+      }
+
+      const reservedCoupon = await Coupon.findOneAndUpdate(
+        reservationFilter,
+        { $inc: { usedCount: 1 } },
+        { new: true }
+      );
+      if (!reservedCoupon) {
+        return res.status(409).json({
+          success: false,
+          message: "This coupon has reached its usage limit or is no longer active",
+        });
+      }
+
+      reservedCouponId = reservedCoupon._id;
+      discountAmount = discount.discountAmount;
+    }
+
+    const finalGrandTotal = normalizedCouponCode
+      ? Math.max(0, Math.round((totals[0] + totals[1] - discountAmount) * 100) / 100)
+      : totals[2];
+
     const order = await Order.create({
       orderNumber,
       restaurant,
@@ -114,11 +226,18 @@ export const createCustomerOrder = async (req, res) => {
       items: formattedItems,
       subTotal: totals[0],
       taxAmount: totals[1],
-      grandTotal: totals[2],
+      discountAmount,
+      couponCode: normalizedCouponCode,
+      grandTotal: finalGrandTotal,
       customerName: customerName || "Guest",
+      customerPhone: customerPhone || normalizedDeliveryAddress?.phone || "",
+      deliveryAddress: normalizedDeliveryAddress,
+      paymentMethod: resolvedPaymentMethod,
       waiterName: waiterName || "Waiter",
-      orderStatus: "NEW"
+      orderStatus: "NEW",
+      deliveryStatus: resolvedOrderType === "ONLINE" ? "PENDING" : "NOT_APPLICABLE"
     });
+    couponUsageCommitted = true;
 
     if (table) {
       await Table.findByIdAndUpdate(table, { status: "occupied" });
@@ -133,6 +252,16 @@ export const createCustomerOrder = async (req, res) => {
     });
   } catch (error) {
     console.error("Create Customer Order Error:", error);
+    if (reservedCouponId && !couponUsageCommitted) {
+      try {
+        await Coupon.updateOne(
+          { _id: reservedCouponId, usedCount: { $gt: 0 } },
+          { $inc: { usedCount: -1 } }
+        );
+      } catch (releaseError) {
+        console.error("Unable to release coupon usage reservation:", releaseError);
+      }
+    }
     return res.status(500).json({
       success: false,
       message: error.message || "Unable to place order"

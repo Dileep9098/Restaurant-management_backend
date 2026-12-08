@@ -170,6 +170,8 @@ import OrderRoute from "./routes/orderRoute.js"
 import InventoryRoute from "./routes/inventoryRoutes.js"
 import posRoutes from "./routes/posRoutes.js"
 import expense from "./routes/expenseRoutes.js"
+import couponRoutes from "./routes/SuperAdmin/couponRoutes.js"
+import deliveryBoyRoutes from "./routes/SuperAdmin/deliveryBoyRoutes.js"
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -258,6 +260,9 @@ app.use("/api/v1", OrderRoute)
 app.use("/api/v1", InventoryRoute)
 app.use("/api/v1/pos", posRoutes)
 app.use("/api/v1", expense)
+app.use("/api/v1",couponRoutes)
+app.use("/api/v1",deliveryBoyRoutes)
+
 
 // app.get('*', (req, res) => {
 //   res.sendFile(path.resolve(__dirname, "bulk-message", "dist", "index.html"));

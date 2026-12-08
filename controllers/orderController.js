@@ -691,6 +691,7 @@ import PDFDocument from "pdfkit";
 import puppeteerCore from "puppeteer-core";
 import chromium from "@sparticuz/chromium";
 import { getIO } from "../socket/socket.js";
+import DeliveryBoy from "../models/SuperAdmin/deliveryBoyModel.js";
 
 
 // import { io } from "../server.js";
@@ -1513,7 +1514,23 @@ export const updateOrderStatus = async (req, res) => {
     }
 
     order.orderStatus = status;
+    let deliveryBoyToRelease = null;
+    if (
+      ["COMPLETED", "CANCELLED"].includes(status) &&
+      order.deliveryPartner?.deliveryBoyId
+    ) {
+      deliveryBoyToRelease = order.deliveryPartner.deliveryBoyId;
+      order.deliveryStatus = status === "CANCELLED" ? "CANCELLED" : "DELIVERED";
+    } else if (status === "CANCELLED" && order.orderType === "ONLINE") {
+      order.deliveryStatus = "CANCELLED";
+    }
     await order.save();
+    if (deliveryBoyToRelease) {
+      await DeliveryBoy.updateOne(
+        { _id: deliveryBoyToRelease, assignedOrder: order._id },
+        { $set: { availabilityStatus: "available", assignedOrder: null } }
+      );
+    }
 
     const io = getIO();
 
