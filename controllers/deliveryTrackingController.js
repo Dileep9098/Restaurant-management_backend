@@ -277,7 +277,7 @@ export const updateDeliveryBoyLocation = async (req, res) => {
 export const updateAssignedDeliveryStatus = async (req, res) => {
   try {
     const { orderId } = req.params;
-    const { deliveryStatus } = req.body;
+    const { deliveryStatus, latitude, longitude, accuracy } = req.body;
     if (!mongoose.Types.ObjectId.isValid(orderId)) {
       return res.status(400).json({ success: false, message: "Invalid order." });
     }
@@ -326,6 +326,7 @@ export const updateAssignedDeliveryStatus = async (req, res) => {
     }
 
     let updatedOrder;
+    let generatedDeliveryOtpCode = null;
     if (deliveryStatus === "PICKED_UP") {
       const destination = order.deliveryAddress;
       if (
@@ -341,6 +342,7 @@ export const updateAssignedDeliveryStatus = async (req, res) => {
       }
 
       const otp = generateDeliveryOtp(order._id);
+      generatedDeliveryOtpCode = otp.code;
       updatedOrder = await Order.findOneAndUpdate(
         orderFilter,
         {
@@ -355,8 +357,37 @@ export const updateAssignedDeliveryStatus = async (req, res) => {
         { new: true, runValidators: true }
       );
     } else {
+      let riderLocation = req.deliveryBoy.location;
+      if (
+        latitude !== undefined &&
+        longitude !== undefined &&
+        accuracy !== undefined &&
+        isValidCoordinate(latitude, longitude) &&
+        Number.isFinite(Number(accuracy)) &&
+        Number(accuracy) > 0
+      ) {
+        riderLocation = {
+          latitude: Number(latitude),
+          longitude: Number(longitude),
+          accuracy: Number(accuracy),
+          updatedAt: new Date()
+        };
+        await DeliveryBoy.updateOne(
+          { _id: req.deliveryBoy._id, assignedOrder: orderId },
+          { $set: { location: riderLocation } }
+        );
+        await Order.updateOne(
+          {
+            _id: orderId,
+            "deliveryPartner.deliveryBoyId": req.deliveryBoy._id
+          },
+          { $set: { "deliveryPartner.location": riderLocation } }
+        );
+        req.deliveryBoy.location = riderLocation;
+      }
+
       const arrival = validateDeliveryArrival({
-        riderLocation: req.deliveryBoy.location,
+        riderLocation,
         destination: order.deliveryAddress
       });
       if (!arrival.valid) {
@@ -473,7 +504,11 @@ export const updateAssignedDeliveryStatus = async (req, res) => {
     delete orderUpdate.deliveryOtpEncrypted;
     const restaurantId = String(updatedOrder.restaurant?._id || updatedOrder.restaurant);
     io.to(`restaurant_${restaurantId}`).emit("orderUpdated", orderUpdate);
-    io.to(`customerOrder_${updatedOrder._id}`).emit("orderUpdated", orderUpdate);
+    const customerOrderUpdate = { ...orderUpdate };
+    if (deliveryStatus === "PICKED_UP" && generatedDeliveryOtpCode) {
+      customerOrderUpdate.deliveryOtp = generatedDeliveryOtpCode;
+    }
+    io.to(`customerOrder_${updatedOrder._id}`).emit("orderUpdated", customerOrderUpdate);
     if (orderAccessToken) {
       io.to(`order_${orderAccessToken}`).emit("orderUpdated", orderUpdate);
     }

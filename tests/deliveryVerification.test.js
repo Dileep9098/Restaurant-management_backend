@@ -7,6 +7,7 @@ import {
 } from "../utils/deliveryOtp.js";
 import {
   DELIVERY_ARRIVAL_RADIUS_METERS,
+  DELIVERY_LOCATION_MAX_ACCURACY_METERS,
   validateDeliveryArrival
 } from "../utils/deliveryArrival.js";
 
@@ -48,7 +49,7 @@ test("delivery arrival rejects stale and inaccurate GPS fixes", () => {
     now
   });
   const inaccurate = validateDeliveryArrival({
-    riderLocation: { ...riderLocation, accuracy: 51 },
+    riderLocation: { ...riderLocation, accuracy: DELIVERY_LOCATION_MAX_ACCURACY_METERS + 1 },
     destination,
     now
   });
