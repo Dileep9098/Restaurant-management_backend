@@ -5,8 +5,18 @@ import Variant from "../models/varianModel.js";
 import Coupon from "../models/SuperAdmin/couponModel.js";
 import { getCouponDiscount } from "../utils/coupon.js";
 import { getIO } from "../socket/socket.js";
+import { randomBytes } from "node:crypto";
+import { decryptDeliveryOtp, secureStringEquals } from "../utils/deliveryOtp.js";
 
 const customerOrderRoom = (orderId) => `customerOrder_${orderId}`;
+
+const serializeOrderForSharing = (order, includeAccessToken = false) => {
+  const serialized = order.toObject ? order.toObject() : { ...order };
+  delete serialized.deliveryOtpHash;
+  delete serialized.deliveryOtpEncrypted;
+  if (!includeAccessToken) delete serialized.orderAccessToken;
+  return serialized;
+};
 
 export const createCustomerOrder = async (req, res) => {
   let reservedCouponId = null;
@@ -64,6 +74,14 @@ export const createCustomerOrder = async (req, res) => {
       const city = String(address.city || "").trim();
       const state = String(address.state || "").trim();
       const pincode = String(address.pincode || "").replace(/\D/g, "");
+      const hasLatitude = address.latitude !== undefined && address.latitude !== null && address.latitude !== "";
+      const hasLongitude = address.longitude !== undefined && address.longitude !== null && address.longitude !== "";
+      const hasLocationAccuracy = address.locationAccuracy !== undefined &&
+        address.locationAccuracy !== null &&
+        address.locationAccuracy !== "";
+      const latitude = Number(address.latitude);
+      const longitude = Number(address.longitude);
+      const locationAccuracy = Number(address.locationAccuracy);
 
       if (
         !recipientName ||
@@ -71,11 +89,23 @@ export const createCustomerOrder = async (req, res) => {
         !street ||
         !city ||
         !state ||
-        !/^\d{6}$/.test(pincode)
+        !/^\d{6}$/.test(pincode) ||
+        !hasLatitude ||
+        !Number.isFinite(latitude) ||
+        latitude < -90 ||
+        latitude > 90 ||
+        !hasLongitude ||
+        !Number.isFinite(longitude) ||
+        longitude < -180 ||
+        longitude > 180 ||
+        !hasLocationAccuracy ||
+        !Number.isFinite(locationAccuracy) ||
+        locationAccuracy <= 0 ||
+        locationAccuracy > 100
       ) {
         return res.status(400).json({
           success: false,
-          message: "A valid delivery address, contact number, and PIN code are required"
+          message: "A valid delivery address, contact number, PIN code, and accurate delivery location pin are required"
         });
       }
 
@@ -88,6 +118,9 @@ export const createCustomerOrder = async (req, res) => {
         city,
         state,
         pincode,
+        latitude,
+        longitude,
+        locationAccuracy,
         fullAddress: [street, landmark, city, state, pincode].filter(Boolean).join(", ")
       };
     }
@@ -232,6 +265,7 @@ export const createCustomerOrder = async (req, res) => {
       customerName: customerName || "Guest",
       customerPhone: customerPhone || normalizedDeliveryAddress?.phone || "",
       deliveryAddress: normalizedDeliveryAddress,
+      orderAccessToken: randomBytes(32).toString("hex"),
       paymentMethod: resolvedPaymentMethod,
       waiterName: waiterName || "Waiter",
       orderStatus: "NEW",
@@ -243,12 +277,13 @@ export const createCustomerOrder = async (req, res) => {
       await Table.findByIdAndUpdate(table, { status: "occupied" });
     }
 
-    getIO().to(`restaurant_${restaurant}`).emit("newOrder", order);
+    const restaurantOrder = serializeOrderForSharing(order);
+    getIO().to(`restaurant_${restaurant}`).emit("newOrder", restaurantOrder);
 
     return res.status(201).json({
       success: true,
       message: "Order placed successfully",
-      order
+      order: serializeOrderForSharing(order, true)
     });
   } catch (error) {
     console.error("Create Customer Order Error:", error);
@@ -279,7 +314,7 @@ export const getCustomerOrderDetails = async (req, res) => {
     }
 
     const order = await Order.findById(req.params.id)
-      .select("-orderAccessToken")
+      .select("+deliveryOtpHash +deliveryOtpEncrypted")
       .populate("restaurant", "name logo location")
       .populate("table", "tableNumber");
 
@@ -290,7 +325,19 @@ export const getCustomerOrderDetails = async (req, res) => {
       });
     }
 
-    return res.json({ success: true, order });
+    const orderData = serializeOrderForSharing(order);
+    const accessToken = req.get("x-order-access-token") || "";
+    if (
+      secureStringEquals(accessToken, order.orderAccessToken) &&
+      order.deliveryStatus === "PICKED_UP" &&
+      order.deliveryOtpExpiresAt &&
+      order.deliveryOtpExpiresAt.getTime() > Date.now() &&
+      order.deliveryOtpEncrypted
+    ) {
+      orderData.deliveryOtp = decryptDeliveryOtp(order.deliveryOtpEncrypted);
+    }
+
+    return res.json({ success: true, order: orderData });
   } catch (error) {
     console.error("Get Customer Order Details Error:", error);
     return res.status(500).json({

@@ -5,9 +5,13 @@ import DeliveryBoy from "../models/SuperAdmin/deliveryBoyModel.js";
 import Order from "../models/orderModel.js";
 import Restaurant from "../models/restaurentModel.js";
 import { getIO } from "../socket/socket.js";
+import { validateDeliveryArrival } from "../utils/deliveryArrival.js";
+import { generateDeliveryOtp, verifyDeliveryOtp } from "../utils/deliveryOtp.js";
 
 const LOCATION_MAX_AGE_MS = 60 * 1000;
 const EARTH_RADIUS_KM = 6371;
+const DELIVERY_OTP_EXPIRY_MS = 24 * 60 * 60 * 1000;
+const DELIVERY_OTP_MAX_ATTEMPTS = 5;
 
 const getRestaurantId = (user) => user?.restaurant?._id || user?.restaurant;
 
@@ -55,6 +59,7 @@ const formatDeliveryBoy = (boy, restaurantPoint) => {
     location: {
       latitude,
       longitude,
+      accuracy: boy.location.accuracy,
       updatedAt: boy.location.updatedAt
     },
     distanceKm: Math.round(distanceInKm(restaurantPoint, { latitude, longitude }) * 100) / 100
@@ -64,6 +69,7 @@ const formatDeliveryBoy = (boy, restaurantPoint) => {
 export const loginDeliveryBoy = async (req, res) => {
   try {
     const phone = String(req.body.phone || "").trim();
+    console.log("Delivery Partner Login Attempt:", phone);
     const password = req.body.password;
     if (!phone || typeof password !== "string" || !password) {
       return res.status(400).json({
@@ -103,21 +109,43 @@ export const loginDeliveryBoy = async (req, res) => {
   }
 };
 
-export const getDeliveryBoyProfile = (req, res) => res.status(200).json({
-  success: true,
-  deliveryBoy: {
-    _id: req.deliveryBoy._id,
-    fullName: req.deliveryBoy.fullName,
-    phone: req.deliveryBoy.phone,
-    availabilityStatus: req.deliveryBoy.availabilityStatus,
-    assignedOrder: req.deliveryBoy.assignedOrder,
-    location: req.deliveryBoy.location
+export const getDeliveryBoyProfile = async (req, res) => {
+  try {
+    const deliveryBoy = req.deliveryBoy;
+    const activeOrder = deliveryBoy.assignedOrder
+      ? await Order.findOne({
+          _id: deliveryBoy.assignedOrder,
+          "deliveryPartner.deliveryBoyId": deliveryBoy._id
+        })
+          .select("orderNumber orderType orderStatus deliveryStatus items grandTotal paymentMethod paymentStatus customerName customerPhone deliveryAddress restaurant createdAt")
+          .populate("restaurant", "name phone address location")
+          .lean()
+      : null;
+
+    return res.status(200).json({
+      success: true,
+      deliveryBoy: {
+        _id: deliveryBoy._id,
+        fullName: deliveryBoy.fullName,
+        phone: deliveryBoy.phone,
+        availabilityStatus: deliveryBoy.availabilityStatus,
+        assignedOrder: deliveryBoy.assignedOrder,
+        location: deliveryBoy.location
+      },
+      activeOrder
+    });
+  } catch (error) {
+    console.error("Get Delivery Partner Profile Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to load delivery partner profile."
+    });
   }
-});
+};
 
 export const updateDeliveryBoyAvailability = async (req, res) => {
   try {
-    const { availabilityStatus, latitude, longitude } = req.body;
+    const { availabilityStatus, latitude, longitude, accuracy } = req.body;
     const deliveryBoy = req.deliveryBoy;
 
     if (!["available", "offline"].includes(availabilityStatus)) {
@@ -126,10 +154,17 @@ export const updateDeliveryBoyAvailability = async (req, res) => {
         message: "Choose available or offline status."
       });
     }
-    if (availabilityStatus === "available" && !isValidCoordinate(latitude, longitude)) {
+    if (
+      availabilityStatus === "available" &&
+      (
+        !isValidCoordinate(latitude, longitude) ||
+        !Number.isFinite(Number(accuracy)) ||
+        Number(accuracy) <= 0
+      )
+    ) {
       return res.status(400).json({
         success: false,
-        message: "A current GPS location is required to go online."
+        message: "A current GPS location with accuracy data is required to go online."
       });
     }
     if (availabilityStatus === "offline" && deliveryBoy.assignedOrder) {
@@ -144,6 +179,7 @@ export const updateDeliveryBoyAvailability = async (req, res) => {
       deliveryBoy.location = {
         latitude: Number(latitude),
         longitude: Number(longitude),
+        accuracy: Number(accuracy),
         updatedAt: new Date()
       };
     }
@@ -170,11 +206,15 @@ export const updateDeliveryBoyAvailability = async (req, res) => {
 
 export const updateDeliveryBoyLocation = async (req, res) => {
   try {
-    const { latitude, longitude } = req.body;
-    if (!isValidCoordinate(latitude, longitude)) {
+    const { latitude, longitude, accuracy } = req.body;
+    if (
+      !isValidCoordinate(latitude, longitude) ||
+      !Number.isFinite(Number(accuracy)) ||
+      Number(accuracy) <= 0
+    ) {
       return res.status(400).json({
         success: false,
-        message: "Valid GPS coordinates are required."
+        message: "Valid GPS coordinates and accuracy are required."
       });
     }
     if (req.deliveryBoy.availabilityStatus === "offline") {
@@ -187,6 +227,7 @@ export const updateDeliveryBoyLocation = async (req, res) => {
     const location = {
       latitude: Number(latitude),
       longitude: Number(longitude),
+      accuracy: Number(accuracy),
       updatedAt: new Date()
     };
     const deliveryBoy = await DeliveryBoy.findByIdAndUpdate(
@@ -229,6 +270,231 @@ export const updateDeliveryBoyLocation = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Unable to save delivery partner location."
+    });
+  }
+};
+
+export const updateAssignedDeliveryStatus = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const { deliveryStatus } = req.body;
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({ success: false, message: "Invalid order." });
+    }
+    if (!["PICKED_UP", "DELIVERED"].includes(deliveryStatus)) {
+      return res.status(400).json({
+        success: false,
+        message: "Choose pickup confirmation or delivery completion."
+      });
+    }
+    if (String(req.deliveryBoy.assignedOrder || "") !== String(orderId)) {
+      return res.status(404).json({
+        success: false,
+        message: "This order is not assigned to your account."
+      });
+    }
+
+    const expectedStatus = deliveryStatus === "PICKED_UP" ? "ASSIGNED" : "PICKED_UP";
+    const orderFilter = {
+      _id: orderId,
+      orderType: "ONLINE",
+      orderStatus: { $in: ["PREPARING", "READY"] },
+      deliveryStatus: expectedStatus,
+      "deliveryPartner.deliveryBoyId": req.deliveryBoy._id
+    };
+    const orderQuery = Order.findOne(orderFilter);
+    if (deliveryStatus === "DELIVERED") orderQuery.select("+deliveryOtpHash");
+    const order = await orderQuery;
+
+    if (!order) {
+      const assignedOrder = await Order.findOne({
+        _id: orderId,
+        "deliveryPartner.deliveryBoyId": req.deliveryBoy._id
+      }).select("deliveryStatus orderStatus").lean();
+      if (!assignedOrder) {
+        return res.status(404).json({
+          success: false,
+          message: "This order is not assigned to your account."
+        });
+      }
+      return res.status(409).json({
+        success: false,
+        message: `This order cannot move to ${deliveryStatus} from its current status.`,
+        orderStatus: assignedOrder.orderStatus,
+        deliveryStatus: assignedOrder.deliveryStatus
+      });
+    }
+
+    let updatedOrder;
+    if (deliveryStatus === "PICKED_UP") {
+      const destination = order.deliveryAddress;
+      if (
+        !isValidCoordinate(destination?.latitude, destination?.longitude) ||
+        !Number.isFinite(Number(destination.locationAccuracy)) ||
+        Number(destination.locationAccuracy) <= 0 ||
+        Number(destination.locationAccuracy) > 100
+      ) {
+        return res.status(409).json({
+          success: false,
+          message: "This order has no accurate customer delivery pin. Ask the restaurant to contact the customer."
+        });
+      }
+
+      const otp = generateDeliveryOtp(order._id);
+      updatedOrder = await Order.findOneAndUpdate(
+        orderFilter,
+        {
+          $set: {
+            deliveryStatus: "PICKED_UP",
+            deliveryOtpHash: otp.hash,
+            deliveryOtpEncrypted: otp.encrypted,
+            deliveryOtpExpiresAt: new Date(Date.now() + DELIVERY_OTP_EXPIRY_MS),
+            deliveryOtpAttempts: 0
+          }
+        },
+        { new: true, runValidators: true }
+      );
+    } else {
+      const arrival = validateDeliveryArrival({
+        riderLocation: req.deliveryBoy.location,
+        destination: order.deliveryAddress
+      });
+      if (!arrival.valid) {
+        return res.status(409).json({
+          success: false,
+          message: arrival.message,
+          ...(arrival.distanceMeters === undefined ? {} : { distanceMeters: arrival.distanceMeters })
+        });
+      }
+
+      const otp = String(req.body.otp || "").trim();
+      if (!/^\d{6}$/.test(otp)) {
+        return res.status(400).json({
+          success: false,
+          message: "Enter the 6-digit delivery OTP provided by the customer."
+        });
+      }
+      if (!order.deliveryOtpHash || !order.deliveryOtpExpiresAt) {
+        return res.status(409).json({
+          success: false,
+          message: "A delivery OTP has not been generated. Refresh the order and try again."
+        });
+      }
+      if (order.deliveryOtpExpiresAt.getTime() <= Date.now()) {
+        return res.status(410).json({
+          success: false,
+          message: "The delivery OTP has expired. Contact the restaurant for assistance."
+        });
+      }
+      if (Number(order.deliveryOtpAttempts || 0) >= DELIVERY_OTP_MAX_ATTEMPTS) {
+        return res.status(429).json({
+          success: false,
+          message: "OTP verification is locked after too many attempts. Contact the restaurant."
+        });
+      }
+
+      if (!verifyDeliveryOtp(order._id, otp, order.deliveryOtpHash)) {
+        const attemptUpdate = await Order.updateOne(
+          {
+            _id: order._id,
+            deliveryStatus: "PICKED_UP",
+            deliveryOtpHash: order.deliveryOtpHash,
+            deliveryOtpAttempts: { $lt: DELIVERY_OTP_MAX_ATTEMPTS }
+          },
+          { $inc: { deliveryOtpAttempts: 1 } }
+        );
+        if (!attemptUpdate.matchedCount) {
+          return res.status(429).json({
+            success: false,
+            message: "OTP verification is locked after too many attempts. Contact the restaurant."
+          });
+        }
+        return res.status(400).json({
+          success: false,
+          message: "That delivery OTP is incorrect.",
+          attemptsRemaining: Math.max(
+            0,
+            DELIVERY_OTP_MAX_ATTEMPTS - Number(order.deliveryOtpAttempts || 0) - 1
+          )
+        });
+      }
+
+      updatedOrder = await Order.findOneAndUpdate(
+        {
+          ...orderFilter,
+          deliveryOtpHash: order.deliveryOtpHash,
+          deliveryOtpExpiresAt: { $gt: new Date() },
+          deliveryOtpAttempts: { $lt: DELIVERY_OTP_MAX_ATTEMPTS }
+        },
+        {
+          $set: {
+            deliveryStatus: "DELIVERED",
+            orderStatus: "COMPLETED"
+          },
+          $unset: {
+            deliveryOtpHash: "",
+            deliveryOtpEncrypted: "",
+            deliveryOtpExpiresAt: "",
+            deliveryOtpAttempts: ""
+          }
+        },
+        { new: true, runValidators: true }
+      );
+    }
+
+    if (!updatedOrder) {
+      return res.status(409).json({
+        success: false,
+        message: "The order status changed while you were updating it. Refresh and try again."
+      });
+    }
+
+    let deliveryBoy = req.deliveryBoy;
+    if (deliveryStatus === "DELIVERED") {
+      deliveryBoy = await DeliveryBoy.findOneAndUpdate(
+        { _id: req.deliveryBoy._id, assignedOrder: updatedOrder._id },
+        { $set: { availabilityStatus: "available", assignedOrder: null } },
+        { new: true }
+      );
+      if (!deliveryBoy) {
+        console.error("Order delivered but delivery partner could not be released:", String(updatedOrder._id));
+        return res.status(500).json({
+          success: false,
+          message: "Delivery was recorded, but your availability could not be updated. Refresh your profile."
+        });
+      }
+    }
+
+    const io = getIO();
+    const orderUpdate = updatedOrder.toObject ? updatedOrder.toObject() : updatedOrder;
+    const orderAccessToken = orderUpdate.orderAccessToken;
+    delete orderUpdate.orderAccessToken;
+    delete orderUpdate.deliveryOtpHash;
+    delete orderUpdate.deliveryOtpEncrypted;
+    const restaurantId = String(updatedOrder.restaurant?._id || updatedOrder.restaurant);
+    io.to(`restaurant_${restaurantId}`).emit("orderUpdated", orderUpdate);
+    io.to(`customerOrder_${updatedOrder._id}`).emit("orderUpdated", orderUpdate);
+    if (orderAccessToken) {
+      io.to(`order_${orderAccessToken}`).emit("orderUpdated", orderUpdate);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: deliveryStatus === "PICKED_UP"
+        ? "Pickup confirmed. Head to the pinned customer location and ask for the delivery OTP."
+        : "Delivery completed after location and OTP verification. You are available for the next order.",
+      order: orderUpdate,
+      deliveryBoy: {
+        _id: deliveryBoy._id,
+        availabilityStatus: deliveryBoy.availabilityStatus,
+        assignedOrder: deliveryBoy.assignedOrder
+      }
+    });
+  } catch (error) {
+    console.error("Update Assigned Delivery Status Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to update delivery status."
     });
   }
 };

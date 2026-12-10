@@ -260,8 +260,8 @@ app.use("/api/v1", OrderRoute)
 app.use("/api/v1", InventoryRoute)
 app.use("/api/v1/pos", posRoutes)
 app.use("/api/v1", expense)
-app.use("/api/v1",couponRoutes)
-app.use("/api/v1",deliveryBoyRoutes)
+app.use("/api/v1", deliveryBoyRoutes)
+app.use("/api/v1", couponRoutes)
 
 
 // app.get('*', (req, res) => {

@@ -1513,16 +1513,43 @@ export const updateOrderStatus = async (req, res) => {
       });
     }
 
+    if (
+      status === "COMPLETED" &&
+      order.orderType === "ONLINE" &&
+      order.deliveryStatus !== "DELIVERED"
+    ) {
+      return res.status(409).json({
+        success: false,
+        message: "Online delivery orders can only be completed by the assigned rider after location and OTP verification."
+      });
+    }
+    if (
+      order.orderType === "ONLINE" &&
+      order.deliveryStatus === "DELIVERED" &&
+      status !== "COMPLETED" &&
+      status !== "CANCELLED"
+    ) {
+      return res.status(409).json({
+        success: false,
+        message: "A delivered online order cannot return to an earlier status."
+      });
+    }
+
     order.orderStatus = status;
     let deliveryBoyToRelease = null;
-    if (
-      ["COMPLETED", "CANCELLED"].includes(status) &&
-      order.deliveryPartner?.deliveryBoyId
-    ) {
+    if (status === "CANCELLED" && order.deliveryPartner?.deliveryBoyId) {
       deliveryBoyToRelease = order.deliveryPartner.deliveryBoyId;
-      order.deliveryStatus = status === "CANCELLED" ? "CANCELLED" : "DELIVERED";
+      order.deliveryStatus = "CANCELLED";
+      order.deliveryOtpHash = undefined;
+      order.deliveryOtpEncrypted = undefined;
+      order.deliveryOtpExpiresAt = undefined;
+      order.deliveryOtpAttempts = 0;
     } else if (status === "CANCELLED" && order.orderType === "ONLINE") {
       order.deliveryStatus = "CANCELLED";
+      order.deliveryOtpHash = undefined;
+      order.deliveryOtpEncrypted = undefined;
+      order.deliveryOtpExpiresAt = undefined;
+      order.deliveryOtpAttempts = 0;
     }
     await order.save();
     if (deliveryBoyToRelease) {

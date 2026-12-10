@@ -160,6 +160,10 @@ const deliveryLocationSchema = new mongoose.Schema({
     type: Number,
     required: true
   },
+  accuracy: {
+    type: Number,
+    min: 0
+  },
   updatedAt: {
     type: Date,
     default: Date.now
@@ -245,6 +249,20 @@ const orderSchema = new mongoose.Schema({
       type: String,
       trim: true
     },
+    latitude: {
+      type: Number,
+      min: -90,
+      max: 90
+    },
+    longitude: {
+      type: Number,
+      min: -180,
+      max: 180
+    },
+    locationAccuracy: {
+      type: Number,
+      min: 0
+    },
     fullAddress: {
       type: String,
       trim: true
@@ -304,6 +322,22 @@ const orderSchema = new mongoose.Schema({
   orderAccessToken: {
     type: String,
     // required: true
+  },
+  deliveryOtpHash: {
+    type: String,
+    select: false
+  },
+  deliveryOtpEncrypted: {
+    type: String,
+    select: false
+  },
+  deliveryOtpExpiresAt: {
+    type: Date
+  },
+  deliveryOtpAttempts: {
+    type: Number,
+    default: 0,
+    min: 0
   },
 
   deliveryPartner: deliveryPartnerSchema,
