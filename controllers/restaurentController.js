@@ -1,5 +1,6 @@
 import Restaurent from "../models/restaurentModel.js";
 import User from "../models/userModel.js";
+import Category from "../models/categoryModel.js";
 // import Role from "../models/roleModel.js";
 import bcrypt from "bcrypt";
 import fs from "fs";
@@ -421,6 +422,65 @@ export const getNearbyRestaurants = async (req, res) => {
     });
   }
 };
+
+
+
+
+export const getNearbyRestaurantsCategory = async (req, res) => {
+    const coordinates = parseCoordinates(req.query);
+
+    if (!coordinates) {
+        return res.status(400).json({
+            success: false,
+            message: "Valid latitude and longitude are required"
+        });
+    }
+
+    try {
+        // Step 1: Find nearby delivery eligible restaurants
+        const restaurants = await getDeliveryEligibleRestaurants(coordinates);
+
+        if (!restaurants.length) {
+            return res.status(200).json({
+                success: true,
+                count: 0,
+                data: []
+            });
+        }
+
+        // Step 2: Extract restaurant IDs
+        const restaurantIds = restaurants.map(
+            (restaurant) => restaurant._id
+        );
+
+        // Step 3: Find categories belonging to nearby restaurants
+        const categories = await Category.find({
+            restaurant: { $in: restaurantIds },
+            isActive: { $ne: false }
+        })
+            .select("_id name image restaurant isActive")
+            .populate("restaurant", "name outletCode")
+            .sort({ name: 1 })
+            .lean();
+
+        return res.status(200).json({
+            success: true,
+            count: categories.length,
+            restaurantCount: restaurants.length,
+            data: categories
+        });
+
+    } catch (error) {
+        console.error("Get Nearby Restaurants Category Error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to load nearby food categories"
+        });
+    }
+};
+
+
 /**
 * GET SINGLE RESTAURANT
 */

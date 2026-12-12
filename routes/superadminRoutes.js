@@ -114,7 +114,8 @@ import {
     getRestaurantUsers,
     updateRestaurantUser,
     deleteRestaurantUser,
-    updateRestaurantUserProfile
+    updateRestaurantUserProfile,
+    getNearbyRestaurantsCategory
 } from "../controllers/restaurentController.js";
 
 import auth from "../middleware/auth.js";
@@ -194,6 +195,8 @@ router.post(
 
 router.get("/get-all-restaurent", getAllRestaurants);
 router.get("/nearby-restaurants", getNearbyRestaurants);
+router.get("/nearby-restaurants-category", getNearbyRestaurantsCategory);
+
 
 router.get("/restaurent/:id", auth, getRestaurantById);
 
