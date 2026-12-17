@@ -5,7 +5,7 @@ import DeliveryBoy from "../models/SuperAdmin/deliveryBoyModel.js";
 import Order from "../models/orderModel.js";
 import Restaurant from "../models/restaurentModel.js";
 import { getIO } from "../socket/socket.js";
-import { validateDeliveryArrival } from "../utils/deliveryArrival.js";
+import { validateDeliveryArrival, validatePickupArrival } from "../utils/deliveryArrival.js";
 import { generateDeliveryOtp, verifyDeliveryOtp } from "../utils/deliveryOtp.js";
 
 const LOCATION_MAX_AGE_MS = 60 * 1000;
@@ -328,6 +328,45 @@ export const updateAssignedDeliveryStatus = async (req, res) => {
     let updatedOrder;
     let generatedDeliveryOtpCode = null;
     if (deliveryStatus === "PICKED_UP") {
+      let riderLocation = req.deliveryBoy.location;
+      if (
+        latitude !== undefined &&
+        longitude !== undefined &&
+        accuracy !== undefined &&
+        isValidCoordinate(latitude, longitude) &&
+        Number.isFinite(Number(accuracy)) &&
+        Number(accuracy) > 0
+      ) {
+        riderLocation = {
+          latitude: Number(latitude),
+          longitude: Number(longitude),
+          accuracy: Number(accuracy),
+          updatedAt: new Date()
+        };
+        await DeliveryBoy.updateOne(
+          { _id: req.deliveryBoy._id, assignedOrder: orderId },
+          { $set: { location: riderLocation } }
+        );
+        await Order.updateOne(
+          {
+            _id: orderId,
+            "deliveryPartner.deliveryBoyId": req.deliveryBoy._id
+          },
+          { $set: { "deliveryPartner.location": riderLocation } }
+        );
+        req.deliveryBoy.location = riderLocation;
+      }
+
+      const restaurant = await Restaurant.findById(order.restaurant).select("location name").lean();
+      const pickupArrival = validatePickupArrival({ riderLocation, restaurant });
+      if (!pickupArrival.valid) {
+        return res.status(409).json({
+          success: false,
+          message: pickupArrival.message,
+          ...(pickupArrival.distanceMeters === undefined ? {} : { distanceMeters: pickupArrival.distanceMeters })
+        });
+      }
+
       const destination = order.deliveryAddress;
       if (
         !isValidCoordinate(destination?.latitude, destination?.longitude) ||

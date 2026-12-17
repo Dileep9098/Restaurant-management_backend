@@ -82,3 +82,50 @@ export const validateDeliveryArrival = ({ riderLocation, destination, now = Date
 
   return { valid: true, distanceMeters: Math.round(distanceMeters) };
 };
+
+export const validatePickupArrival = ({ riderLocation, restaurant, now = Date.now() }) => {
+  const coordinates = restaurant?.location?.coordinates;
+  if (!Array.isArray(coordinates) || coordinates.length < 2) {
+    return { valid: false, message: "Restaurant pickup location is not configured." };
+  }
+
+  const restaurantPoint = {
+    latitude: coordinates[1],
+    longitude: coordinates[0]
+  };
+  if (!isValidCoordinate(restaurantPoint)) {
+    return { valid: false, message: "Restaurant pickup location is invalid." };
+  }
+
+  if (!isValidCoordinate(riderLocation)) {
+    return { valid: false, message: "A current GPS location is required to confirm pickup." };
+  }
+
+  const updatedAt = new Date(riderLocation.updatedAt).getTime();
+  if (!Number.isFinite(updatedAt) || now - updatedAt > DELIVERY_LOCATION_MAX_AGE_MS) {
+    return { valid: false, message: "Your GPS location is stale. Wait for a fresh location update." };
+  }
+
+  const accuracy = Number(riderLocation.accuracy);
+  if (
+    !Number.isFinite(accuracy) ||
+    accuracy <= 0 ||
+    accuracy > DELIVERY_LOCATION_MAX_ACCURACY_METERS
+  ) {
+    return {
+      valid: false,
+      message: `GPS accuracy must be ${DELIVERY_LOCATION_MAX_ACCURACY_METERS} m or better.`
+    };
+  }
+
+  const distanceMeters = distanceInMeters(riderLocation, restaurantPoint);
+  if (distanceMeters > DELIVERY_ARRIVAL_RADIUS_METERS) {
+    return {
+      valid: false,
+      message: `Move within ${DELIVERY_ARRIVAL_RADIUS_METERS} m of the restaurant before confirming pickup.`,
+      distanceMeters: Math.round(distanceMeters)
+    };
+  }
+
+  return { valid: true, distanceMeters: Math.round(distanceMeters) };
+};
