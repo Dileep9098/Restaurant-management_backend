@@ -1,6 +1,17 @@
 import { Server } from "socket.io";
+import crypto from "crypto";
+import Order from "../models/orderModel.js";
 
 let io;
+
+const secureStringEquals = (first, second) => {
+  const firstBuffer = Buffer.from(String(first || ""));
+  const secondBuffer = Buffer.from(String(second || ""));
+  return (
+    firstBuffer.length === secondBuffer.length &&
+    crypto.timingSafeEqual(firstBuffer, secondBuffer)
+  );
+};
 
 export const initSocket = (server) => {
   io = new Server(server, {
@@ -31,8 +42,22 @@ export const initSocket = (server) => {
       if (orderToken) socket.leave(`order_${orderToken}`);
     });
 
-    socket.on("joinCustomerOrderRoom", (orderId) => {
-      if (orderId) socket.join(`customerOrder_${orderId}`);
+    socket.on("joinCustomerOrderRoom", async (orderId, accessToken) => {
+      if (!orderId || !accessToken) return;
+      try {
+        const order = await Order.findById(orderId)
+          .select("orderAccessToken")
+          .lean();
+        if (
+          !order?.orderAccessToken ||
+          !secureStringEquals(accessToken, order.orderAccessToken)
+        ) {
+          return;
+        }
+        socket.join(`customerOrder_${orderId}`);
+      } catch (error) {
+        console.error("Unable to join customer order room:", error.message);
+      }
     });
 
     socket.on("leaveCustomerOrderRoom", (orderId) => {

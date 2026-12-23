@@ -145,6 +145,28 @@ import mongoose from "mongoose";
 import crypto from "crypto";
 import bcrypt from "bcrypt";
 
+const savedDeliveryAddressSchema = new mongoose.Schema(
+  {
+    label: { type: String, trim: true, default: "Home" },
+    recipientName: { type: String, trim: true, required: true },
+    phone: { type: String, trim: true, required: true },
+    address: { type: String, trim: true, required: true },
+    addressText: { type: String, trim: true },
+    street: { type: String, trim: true },
+    houseNumber: { type: String, trim: true },
+    floor: { type: String, trim: true },
+    landmark: { type: String, trim: true },
+    city: { type: String, trim: true },
+    state: { type: String, trim: true },
+    pincode: { type: String, trim: true },
+    latitude: { type: Number, required: true },
+    longitude: { type: Number, required: true },
+    locationAccuracy: { type: Number },
+    pinSource: { type: String, default: "main-page" }
+  },
+  { timestamps: true }
+);
+
 const userSchema = new mongoose.Schema({
 
   // Basic Information
@@ -223,6 +245,11 @@ const userSchema = new mongoose.Schema({
 
   pincode: {
     type: Number,
+  },
+
+  savedDeliveryAddresses: {
+    type: [savedDeliveryAddressSchema],
+    default: []
   },
 
   // Restaurant Information

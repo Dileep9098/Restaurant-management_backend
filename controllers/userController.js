@@ -323,6 +323,129 @@ export const updateUser = async (req, res) => {
   }
 };
 
+export const saveCustomerDeliveryAddress = async (req, res) => {
+  try {
+    const {
+      label,
+      recipientName,
+      phone,
+      address,
+      addressText,
+      street,
+      houseNumber,
+      floor,
+      landmark,
+      city,
+      state,
+      pincode,
+      latitude,
+      longitude,
+      locationAccuracy
+    } = req.body;
+
+    const normalizedLatitude = Number(latitude);
+    const normalizedLongitude = Number(longitude);
+    const normalizedPhone = String(phone || "").replace(/\D/g, "");
+    const normalizedPincode = String(pincode || "").replace(/\D/g, "").slice(0, 6);
+
+    if (
+      !String(recipientName || "").trim() ||
+      !/^\d{10}$/.test(normalizedPhone) ||
+      !String(address || "").trim() ||
+      !Number.isFinite(normalizedLatitude) ||
+      !Number.isFinite(normalizedLongitude) ||
+      normalizedLatitude < -90 ||
+      normalizedLatitude > 90 ||
+      normalizedLongitude < -180 ||
+      normalizedLongitude > 180
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid recipient, phone, address and map coordinates are required."
+      });
+    }
+
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found." });
+    }
+
+    const nextAddress = {
+      label: String(label || "Home").trim(),
+      recipientName: String(recipientName).trim(),
+      phone: normalizedPhone,
+      address: String(address).trim(),
+      addressText: String(addressText || address).trim(),
+      street: String(street || "").trim(),
+      houseNumber: String(houseNumber || "").trim(),
+      floor: String(floor || "").trim(),
+      landmark: String(landmark || "").trim(),
+      city: String(city || "").trim(),
+      state: String(state || "").trim(),
+      pincode: normalizedPincode,
+      latitude: normalizedLatitude,
+      longitude: normalizedLongitude,
+      locationAccuracy:
+        Number.isFinite(Number(locationAccuracy)) && Number(locationAccuracy) > 0
+          ? Number(locationAccuracy)
+          : undefined,
+      pinSource: "main-page"
+    };
+
+    const existingIndex = user.savedDeliveryAddresses.findIndex((item) => (
+      Number(item.latitude).toFixed(5) === normalizedLatitude.toFixed(5) &&
+      Number(item.longitude).toFixed(5) === normalizedLongitude.toFixed(5)
+    ));
+
+    if (existingIndex >= 0) {
+      user.savedDeliveryAddresses.set(existingIndex, nextAddress);
+    } else {
+      user.savedDeliveryAddresses.unshift(nextAddress);
+    }
+    user.savedDeliveryAddresses = user.savedDeliveryAddresses.slice(0, 10);
+    await user.save();
+
+    const savedAddress =
+      user.savedDeliveryAddresses[existingIndex >= 0 ? existingIndex : 0];
+
+    return res.status(200).json({
+      success: true,
+      address: savedAddress
+    });
+  } catch (error) {
+    console.error("Save Customer Delivery Address Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to save delivery address."
+    });
+  }
+};
+
+export const getCustomerDeliveryAddresses = async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id)
+      .select("savedDeliveryAddresses")
+      .lean();
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found." });
+    }
+
+    return res.status(200).json({
+      success: true,
+      addresses: Array.isArray(user.savedDeliveryAddresses)
+        ? user.savedDeliveryAddresses
+        : []
+    });
+  } catch (error) {
+    console.error("Get Customer Delivery Addresses Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to load saved delivery addresses."
+    });
+  }
+};
+
 
 
 export const deleteUser = async (req, res) => {

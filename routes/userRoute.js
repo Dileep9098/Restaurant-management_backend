@@ -54,6 +54,8 @@ import {
   updatePassword,
   updateRolePermission,
   updateUser,
+  saveCustomerDeliveryAddress,
+  getCustomerDeliveryAddresses,
   verifyOTP,
 } from "../controllers/userController.js";
 
@@ -85,6 +87,9 @@ router.route("/admin/create-user").post(auth, createAdminUser);
 router.route("/get-all-user").get( getAllUser);
 router.route("/get-all-restaurent-user").get(auth, getAllRestaurentUser);
 router.route("/update-user/:id").put(auth, updateUser);
+router.route("/customer-addresses")
+  .get(auth, getCustomerDeliveryAddresses)
+  .post(auth, saveCustomerDeliveryAddress);
 router.route("/delete-user/:id").delete(auth, checkPermission("user.delete"), deleteUser);
 router.route("/admin/single-user/:id").get(auth, authorizeRoles("admin"), getSingleUser)
 // router.route("/admin/update-user-role/:id").put(auth, authorizeRoles("admin"), updateRolePermission)
